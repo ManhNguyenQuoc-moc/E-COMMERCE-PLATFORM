@@ -63,7 +63,12 @@ public sealed class SendChatMessageHandlerTests
             x => x.SaveHistoryAsync(
                 userId,
                 "sess-1",
-                It.Is<IReadOnlyList<ChatConversationMessage>>(h => h.Count == 2),
+                It.Is<IReadOnlyList<ChatConversationMessage>>(h =>
+                    h.Count == 4 &&
+                    h[0].Role == "user" &&
+                    h[1].Role == "assistant" && h[1].ToolCalls != null && h[1].ToolCalls!.Count == 1 &&
+                    h[2].Role == "tool" &&
+                    h[3].Role == "assistant"),
                 It.IsAny<CancellationToken>()),
             Times.Once);
     }

@@ -148,11 +148,12 @@ public sealed partial class SendChatMessageHandler(
             finalReply = "Tôi đã xử lý yêu cầu của bạn nhưng chưa tạo được câu trả lời hoàn chỉnh. Bạn vui lòng thử lại giúp tôi nhé.";
         }
 
-        var updatedHistory = persistedHistory
-            .Append(new ChatConversationMessage("user", request.Message.Trim()))
-            .Append(new ChatConversationMessage("assistant", finalReply))
-            .TakeLast(MaxStoredMessages)
-            .ToList();
+        var updatedHistory = TrimHistoryPreservingToolPairs(
+            workingMessages
+                .Skip(1) // exclude system prompt
+                .Append(new ChatConversationMessage("assistant", finalReply))
+                .ToList(),
+            MaxStoredMessages);
 
         await sessionStore.SaveHistoryAsync(userId, sessionId, updatedHistory, cancellationToken);
 
@@ -171,6 +172,28 @@ public sealed partial class SendChatMessageHandler(
         Emit(5, "COMPLETED", "done", $"Hoàn tất toàn bộ pipeline ({sw.ElapsedMilliseconds}ms)", finalReply);
 
         return new ChatResponseDto(sessionId, finalReply, pendingDto, executedTools);
+    }
+
+    private static List<ChatConversationMessage> TrimHistoryPreservingToolPairs(
+        List<ChatConversationMessage> messages,
+        int maxCount)
+    {
+        const int maxToolContentLength = 800;
+
+        var normalized = messages.Select(m =>
+            m.Role == "tool" && m.Content.Length > maxToolContentLength
+                ? m with { Content = m.Content[..maxToolContentLength] + "..." }
+                : m).ToList();
+
+        var startIndex = Math.Max(0, normalized.Count - maxCount);
+
+        // Always start saved history on a `user` turn so tool_calls/tool messages are never orphaned
+        while (startIndex < normalized.Count && normalized[startIndex].Role != "user")
+        {
+            startIndex++;
+        }
+
+        return normalized.Skip(startIndex).ToList();
     }
 
     private static string CleanModelReply(string? rawContent)
