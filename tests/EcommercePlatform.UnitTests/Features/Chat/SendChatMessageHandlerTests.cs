@@ -66,7 +66,7 @@ public sealed class SendChatMessageHandlerTests
                 It.Is<IReadOnlyList<ChatConversationMessage>>(h =>
                     h.Count == 4 &&
                     h[0].Role == "user" &&
-                    h[1].Role == "assistant" && h[1].ToolCalls is { Count: 1 } &&
+                    h[1].Role == "assistant" && h[1].ToolCalls != null && h[1].ToolCalls!.Count == 1 &&
                     h[2].Role == "tool" &&
                     h[3].Role == "assistant"),
                 It.IsAny<CancellationToken>()),
