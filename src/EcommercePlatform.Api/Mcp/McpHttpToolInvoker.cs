@@ -80,6 +80,18 @@ public sealed class McpHttpToolInvoker(
             return new Uri(_options.McpServerUrl);
         }
 
+        // Inside containers (e.g. Docker mapping host 5080 -> container 8080),
+        // Request.Host carries the external port (5080), while Kestrel listens on ASPNETCORE_HTTP_PORTS (8080).
+        var httpPorts = Environment.GetEnvironmentVariable("ASPNETCORE_HTTP_PORTS");
+        if (!string.IsNullOrWhiteSpace(httpPorts))
+        {
+            var firstPort = httpPorts.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault();
+            if (int.TryParse(firstPort, out var containerPort))
+            {
+                return new Uri($"http://127.0.0.1:{containerPort}/mcp");
+            }
+        }
+
         var req = httpContextAccessor.HttpContext?.Request;
         if (req is not null && req.Host.HasValue)
         {
