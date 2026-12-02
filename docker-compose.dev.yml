@@ -64,6 +64,7 @@ services:
       Ollama__Model: "${OLLAMA_MODEL:-}"
       Ollama__TimeoutSeconds: "${OLLAMA_TIMEOUT_SECONDS:-120}"
       Ollama__ApiKey: "${OLLAMA_API_KEY:-}"
+      Ollama__McpServerUrl: "${OLLAMA_MCP_SERVER_URL:-http://127.0.0.1:8080/mcp}"
 
   tunnel:
     image: cloudflare/cloudflared:latest
