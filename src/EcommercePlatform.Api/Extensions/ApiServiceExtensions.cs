@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using System.Threading.RateLimiting;
+using EcommercePlatform.Api.Mcp;
 using EcommercePlatform.Api.Middlewares;
 using EcommercePlatform.Api.Services;
 using EcommercePlatform.Application.Common.Interfaces;
@@ -62,6 +63,10 @@ public static class ApiServiceExtensions
         services.AddScoped<ICurrentUser, CurrentUser>();
         services.AddSignalR();
         services.AddScoped<IRealtimeNotifier, SignalRRealtimeNotifier>();
+        services.AddMcpServer()
+            .WithHttpTransport()
+            .WithToolsFromAssembly(typeof(ShopMcpTools).Assembly);
+        services.AddScoped<IMcpToolInvoker, McpHttpToolInvoker>();
         services.PostConfigure<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme, options =>
         {
             options.Events = new JwtBearerEvents
@@ -149,6 +154,19 @@ public static class ApiServiceExtensions
                     factory: _ => new FixedWindowRateLimiterOptions
                     {
                         PermitLimit = 20,
+                        Window = TimeSpan.FromMinutes(1),
+                        QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
+                        QueueLimit = 0
+                    }));
+
+            options.AddPolicy("ChatRatePolicy", httpContext =>
+                RateLimitPartition.GetFixedWindowLimiter(
+                    partitionKey: httpContext.User.FindFirstValue(ClaimTypes.NameIdentifier)
+                        ?? httpContext.Connection.RemoteIpAddress?.ToString()
+                        ?? "unknown",
+                    factory: _ => new FixedWindowRateLimiterOptions
+                    {
+                        PermitLimit = 15,
                         Window = TimeSpan.FromMinutes(1),
                         QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
                         QueueLimit = 0
