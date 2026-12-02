@@ -63,6 +63,7 @@ public static class DependencyInjection
         });
         services.AddScoped<IChatSessionStore, RedisChatSessionStore>();
         services.AddScoped<ICodeSandboxExecutor, JintSandboxExecutor>();
+        services.AddSingleton<IChatTraceBroadcaster, InMemoryChatTraceBroadcaster>();
 
         services.AddSingleton<IPasswordHasher, PasswordHasher>();
         services.AddSingleton<IJwtTokenGenerator, JwtTokenGenerator>();
