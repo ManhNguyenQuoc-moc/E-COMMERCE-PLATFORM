@@ -41,8 +41,12 @@ jobs:
 
       - name: Load Local .env.dev Fallback if GitHub Secrets Unset
         run: |
-          if [ -z "$DB_SA_PASSWORD" ] && [ -f /mnt/d/MebiSoft/E-COMMERCE-PLATFORM/.env.dev ]; then
-            grep -v '^#' /mnt/d/MebiSoft/E-COMMERCE-PLATFORM/.env.dev | grep -v '^$' >> "$GITHUB_ENV"
+          if [ -f /mnt/d/MebiSoft/E-COMMERCE-PLATFORM/.env.dev ]; then
+            if [ -z "$DB_SA_PASSWORD" ]; then
+              grep -v '^#' /mnt/d/MebiSoft/E-COMMERCE-PLATFORM/.env.dev | grep -v '^$' >> "$GITHUB_ENV"
+            else
+              grep -E '^OLLAMA_' /mnt/d/MebiSoft/E-COMMERCE-PLATFORM/.env.dev >> "$GITHUB_ENV" || true
+            fi
           fi
 
       - name: Deploy Docker Stack & Wait Healthy

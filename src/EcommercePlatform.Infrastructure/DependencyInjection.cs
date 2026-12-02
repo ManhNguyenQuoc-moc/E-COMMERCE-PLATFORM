@@ -5,10 +5,12 @@ using EcommercePlatform.Domain.Enums;
 using EcommercePlatform.Infrastructure.Persistence;
 using EcommercePlatform.Infrastructure.Persistence.Repositories;
 using EcommercePlatform.Infrastructure.Services;
+using EcommercePlatform.Infrastructure.Services.Ai;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 
 namespace EcommercePlatform.Infrastructure;
@@ -51,6 +53,16 @@ public static class DependencyInjection
         }
 
         services.AddScoped<ICacheService, DistributedCacheService>();
+
+        services.Configure<OllamaOptions>(configuration.GetSection(OllamaOptions.SectionName));
+        services.AddHttpClient<ILlmChatClient, OllamaChatClient>((sp, client) =>
+        {
+            var opts = sp.GetRequiredService<IOptions<OllamaOptions>>().Value;
+            client.BaseAddress = new Uri(opts.BaseUrl.TrimEnd('/'));
+            client.Timeout = TimeSpan.FromSeconds(Math.Clamp(opts.TimeoutSeconds, 10, 300));
+        });
+        services.AddScoped<IChatSessionStore, RedisChatSessionStore>();
+        services.AddScoped<ICodeSandboxExecutor, JintSandboxExecutor>();
 
         services.AddSingleton<IPasswordHasher, PasswordHasher>();
         services.AddSingleton<IJwtTokenGenerator, JwtTokenGenerator>();

@@ -90,6 +90,8 @@ app.MapCartEndpoints();
 app.MapOrderEndpoints();
 app.MapAdminEndpoints();
 app.MapReviewEndpoints();
+app.MapChatEndpoints();
+app.MapMcp("/mcp").RequireAuthorization("UserOrAdmin");
 app.MapGrpcService<CatalogGrpcService>();
 app.MapHub<NotificationHub>("/hubs/notifications");
 
