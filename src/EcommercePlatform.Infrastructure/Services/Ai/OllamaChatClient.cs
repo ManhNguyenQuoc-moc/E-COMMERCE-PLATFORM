@@ -91,7 +91,8 @@ public sealed class OllamaChatClient(
             payload["tools"] = toolsArray;
         }
 
-        using var request = new HttpRequestMessage(HttpMethod.Post, "/v1/chat/completions")
+        var completionsUri = ResolveCompletionsUri(_options.BaseUrl);
+        using var request = new HttpRequestMessage(HttpMethod.Post, completionsUri)
         {
             Content = new StringContent(payload.ToJsonString(), Encoding.UTF8, "application/json")
         };
@@ -145,5 +146,22 @@ public sealed class OllamaChatClient(
         }
 
         return new LlmChatResponse(content, toolCalls);
+    }
+
+    internal static Uri ResolveCompletionsUri(string baseUrl)
+    {
+        var trimmed = baseUrl.Trim().TrimEnd('/');
+        if (trimmed.EndsWith("/chat/completions", StringComparison.OrdinalIgnoreCase))
+        {
+            return new Uri(trimmed);
+        }
+
+        if (trimmed.EndsWith("/v1", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.EndsWith("/openai", StringComparison.OrdinalIgnoreCase))
+        {
+            return new Uri($"{trimmed}/chat/completions");
+        }
+
+        return new Uri($"{trimmed}/v1/chat/completions");
     }
 }

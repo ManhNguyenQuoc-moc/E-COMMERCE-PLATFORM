@@ -1,3 +1,4 @@
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using EcommercePlatform.Application.Common.Interfaces;
 using Jint;
@@ -19,6 +20,10 @@ public sealed class JintSandboxExecutor(
     private const int MaxStatements = 1_000;
     private const int MaxRecursionDepth = 32;
     private static readonly TimeSpan ExecutionTimeout = TimeSpan.FromSeconds(3);
+    private static readonly JsonSerializerOptions OutputJsonOptions = new()
+    {
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+    };
 
     public Task<SandboxExecutionResult> ExecuteAsync(
         string javascriptCode,
@@ -54,7 +59,7 @@ public sealed class JintSandboxExecutor(
             var jsResult = engine.Evaluate(wrappedCode);
             var clrValue = jsResult.ToObject();
 
-            var outputJson = JsonSerializer.Serialize(clrValue ?? new { status = "ok" });
+            var outputJson = JsonSerializer.Serialize(clrValue ?? new { status = "ok" }, OutputJsonOptions);
             _logger.LogInformation("JintSandbox succeeded. Code: {Code} | Output: {Output}", javascriptCode, outputJson);
             return Task.FromResult(new SandboxExecutionResult(
                 Success: true,
