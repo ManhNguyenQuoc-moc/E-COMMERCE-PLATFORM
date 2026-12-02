@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.RegularExpressions;
 using EcommercePlatform.Application.Common.Interfaces;
 using EcommercePlatform.Application.Features.Chat.DTOs;
@@ -9,7 +10,8 @@ public sealed partial class SendChatMessageHandler(
     ICurrentUser currentUser,
     IChatSessionStore sessionStore,
     ILlmChatClient llmChatClient,
-    IMcpToolInvoker mcpToolInvoker) : IRequestHandler<SendChatMessageCommand, ChatResponseDto>
+    IMcpToolInvoker mcpToolInvoker,
+    IChatTraceBroadcaster? traceBroadcaster = null) : IRequestHandler<SendChatMessageCommand, ChatResponseDto>
 {
     private const int MaxToolIterations = 4;
     private const int MaxStoredMessages = 16;
@@ -52,8 +54,31 @@ public sealed partial class SendChatMessageHandler(
             ? Guid.NewGuid().ToString("N")
             : request.SessionId.Trim();
 
+        var traceId = Guid.NewGuid().ToString("N")[..8];
+        var sw = Stopwatch.StartNew();
+
+        void Emit(int step, string stage, string status, string title, string? detail = null)
+        {
+            traceBroadcaster?.Publish(new ChatTraceEvent(
+                TraceId: traceId,
+                SessionId: sessionId,
+                Step: step,
+                Stage: stage,
+                Status: status,
+                Title: title,
+                Detail: detail,
+                ElapsedMs: sw.ElapsedMilliseconds,
+                Timestamp: DateTimeOffset.UtcNow));
+        }
+
+        Emit(1, "REQUEST", "active", "Nhận yêu cầu từ API (Swagger / FE)", request.Message.Trim());
+
         var persistedHistory = await sessionStore.GetHistoryAsync(userId, sessionId, cancellationToken);
+        Emit(1, "REQUEST", "done", $"Đã nạp Redis Memory ({persistedHistory.Count} tin nhắn cũ)", request.Message.Trim());
+
+        Emit(2, "MCP_DISCOVER", "active", "MCP Client đang gọi ListToolsAsync tới /mcp...");
         var mcpTools = await mcpToolInvoker.ListToolsAsync(cancellationToken);
+        Emit(2, "MCP_DISCOVER", "done", $"MCP Server trả về {mcpTools.Count} tools", string.Join(", ", mcpTools.Select(t => t.Name)));
 
         var workingMessages = new List<ChatConversationMessage>
         {
@@ -67,13 +92,20 @@ public sealed partial class SendChatMessageHandler(
 
         for (var iteration = 0; iteration < MaxToolIterations; iteration++)
         {
+            var turnNum = iteration + 1;
+            Emit(3, "LLM_CALL", "active", $"Đang gọi Ollama (Lượt #{turnNum})...", $"Gửi {workingMessages.Count} messages + {mcpTools.Count} MCP tools");
+
             var llmResponse = await llmChatClient.CompleteAsync(workingMessages, mcpTools, cancellationToken);
 
             if (llmResponse.ToolCalls.Count == 0)
             {
                 finalReply = CleanModelReply(llmResponse.Content);
+                Emit(3, "LLM_CALL", "done", $"Ollama hoàn tất trả lời (Lượt #{turnNum})");
                 break;
             }
+
+            Emit(3, "LLM_CALL", "done", $"Ollama quyết định gọi {llmResponse.ToolCalls.Count} MCP tool (Lượt #{turnNum})",
+                string.Join(", ", llmResponse.ToolCalls.Select(c => c.Name)));
 
             workingMessages.Add(new(
                 Role: "assistant",
@@ -83,17 +115,24 @@ public sealed partial class SendChatMessageHandler(
             foreach (var toolCall in llmResponse.ToolCalls)
             {
                 executedTools.Add(toolCall.Name);
+                Emit(4, "MCP_SANDBOX", "active", $"Đang chạy MCP Tool: {toolCall.Name}", toolCall.ArgumentsJson);
+
                 string toolResult;
+                var toolSw = Stopwatch.StartNew();
                 try
                 {
                     toolResult = await mcpToolInvoker.CallToolAsync(
                         toolCall.Name,
                         toolCall.ArgumentsJson,
                         cancellationToken);
+                    toolSw.Stop();
+                    Emit(4, "MCP_SANDBOX", "done", $"MCP Tool {toolCall.Name} xong trong {toolSw.ElapsedMilliseconds}ms", toolResult);
                 }
                 catch (Exception ex)
                 {
+                    toolSw.Stop();
                     toolResult = $"{{\"error\":\"{ex.Message.Replace("\"", "'")}\"}}";
+                    Emit(4, "MCP_SANDBOX", "error", $"MCP Tool {toolCall.Name} lỗi ({toolSw.ElapsedMilliseconds}ms)", ex.Message);
                 }
 
                 workingMessages.Add(new(
@@ -128,6 +167,8 @@ public sealed partial class SendChatMessageHandler(
                 latestPending.Summary,
                 latestPending.ExpiresAt)
             : null;
+
+        Emit(5, "COMPLETED", "done", $"Hoàn tất toàn bộ pipeline ({sw.ElapsedMilliseconds}ms)", finalReply);
 
         return new ChatResponseDto(sessionId, finalReply, pendingDto, executedTools);
     }

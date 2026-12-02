@@ -1,3 +1,5 @@
+using System.Text.Json;
+using EcommercePlatform.Application.Common.Interfaces;
 using EcommercePlatform.Application.Features.Chat.Commands.ClearChatSession;
 using EcommercePlatform.Application.Features.Chat.Commands.ConfirmChatCheckout;
 using EcommercePlatform.Application.Features.Chat.Commands.SendChatMessage;
@@ -62,6 +64,46 @@ public static class ChatEndpoints
             .Produces(StatusCodes.Status204NoContent)
             .ProducesProblem(StatusCodes.Status401Unauthorized)
             .ProducesProblem(StatusCodes.Status403Forbidden);
+
+        // Realtime SSE monitor stream for observing Swagger / Frontend chatbot execution steps live (Dev only)
+        app.MapGet("/api/v1/chat/monitor/stream", async (
+                HttpContext httpContext,
+                IChatTraceBroadcaster broadcaster,
+                IHostEnvironment environment,
+                CancellationToken cancellationToken) =>
+            {
+                if (!environment.IsDevelopment())
+                {
+                    httpContext.Response.StatusCode = StatusCodes.Status404NotFound;
+                    return;
+                }
+
+                httpContext.Response.Headers.ContentType = "text/event-stream; charset=utf-8";
+                httpContext.Response.Headers.CacheControl = "no-cache";
+                httpContext.Response.Headers.Connection = "keep-alive";
+                httpContext.Response.Headers["X-Accel-Buffering"] = "no";
+
+                var jsonOpts = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+
+                foreach (var past in broadcaster.GetRecentEvents())
+                {
+                    await httpContext.Response.WriteAsync(
+                        $"data: {JsonSerializer.Serialize(past, jsonOpts)}\n\n",
+                        cancellationToken);
+                }
+                await httpContext.Response.Body.FlushAsync(cancellationToken);
+
+                await foreach (var evt in broadcaster.SubscribeAsync(cancellationToken))
+                {
+                    await httpContext.Response.WriteAsync(
+                        $"data: {JsonSerializer.Serialize(evt, jsonOpts)}\n\n",
+                        cancellationToken);
+                    await httpContext.Response.Body.FlushAsync(cancellationToken);
+                }
+            })
+            .WithTags("Chat")
+            .WithName("StreamChatMonitor")
+            .AllowAnonymous();
 
         return app;
     }
