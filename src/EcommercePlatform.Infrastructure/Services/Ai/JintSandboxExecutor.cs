@@ -3,14 +3,18 @@ using EcommercePlatform.Application.Common.Interfaces;
 using Jint;
 using Jint.Runtime;
 using MediatR;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace EcommercePlatform.Infrastructure.Services.Ai;
 
 public sealed class JintSandboxExecutor(
     ISender sender,
     ICurrentUser currentUser,
-    IChatSessionStore sessionStore) : ICodeSandboxExecutor
+    IChatSessionStore sessionStore,
+    ILogger<JintSandboxExecutor>? logger = null) : ICodeSandboxExecutor
 {
+    private readonly ILogger<JintSandboxExecutor> _logger = logger ?? NullLogger<JintSandboxExecutor>.Instance;
     private const long MaxMemoryBytes = 4_000_000;
     private const int MaxStatements = 1_000;
     private const int MaxRecursionDepth = 32;
@@ -51,12 +55,14 @@ public sealed class JintSandboxExecutor(
             var clrValue = jsResult.ToObject();
 
             var outputJson = JsonSerializer.Serialize(clrValue ?? new { status = "ok" });
+            _logger.LogInformation("JintSandbox succeeded. Code: {Code} | Output: {Output}", javascriptCode, outputJson);
             return Task.FromResult(new SandboxExecutionResult(
                 Success: true,
                 OutputJson: outputJson));
         }
         catch (TimeoutException)
         {
+            _logger.LogWarning("JintSandbox timed out. Code: {Code}", javascriptCode);
             return Task.FromResult(new SandboxExecutionResult(
                 Success: false,
                 OutputJson: "{}",
@@ -64,6 +70,7 @@ public sealed class JintSandboxExecutor(
         }
         catch (MemoryLimitExceededException)
         {
+            _logger.LogWarning("JintSandbox memory limit exceeded. Code: {Code}", javascriptCode);
             return Task.FromResult(new SandboxExecutionResult(
                 Success: false,
                 OutputJson: "{}",
@@ -71,6 +78,7 @@ public sealed class JintSandboxExecutor(
         }
         catch (StatementsCountOverflowException)
         {
+            _logger.LogWarning("JintSandbox statement limit exceeded. Code: {Code}", javascriptCode);
             return Task.FromResult(new SandboxExecutionResult(
                 Success: false,
                 OutputJson: "{}",
@@ -78,6 +86,7 @@ public sealed class JintSandboxExecutor(
         }
         catch (JavaScriptException jsEx)
         {
+            _logger.LogWarning("JintSandbox JS runtime error: {Error} | Code: {Code}", jsEx.Message, javascriptCode);
             return Task.FromResult(new SandboxExecutionResult(
                 Success: false,
                 OutputJson: "{}",
@@ -85,6 +94,7 @@ public sealed class JintSandboxExecutor(
         }
         catch (Exception ex)
         {
+            _logger.LogWarning("JintSandbox error: {Error} | Code: {Code}", ex.Message, javascriptCode);
             return Task.FromResult(new SandboxExecutionResult(
                 Success: false,
                 OutputJson: "{}",
